@@ -3,6 +3,7 @@ use sdl2::{event::Event, rect::Rect, pixels::Color, render::TextureQuery, keyboa
 const BG_COLOR: Color = Color::RGB(0, 0, 0);
 const FG_COLOR: Color = Color::RGB(255, 255, 255);
 const SENSITIVITY: f64 = 8.0;
+const VSYNC: bool = true;
 
 #[derive(Debug, Clone, Copy, Default)]
 struct Pos {
@@ -160,6 +161,7 @@ fn main() -> Result<(), String> {
     let sdl_context = sdl2::init()?;
     let ttf_context = sdl2::ttf::init().map_err(|e| e.to_string())?;
     let video_subsystem = sdl_context.video()?;
+    let timer_subsystem = sdl_context.timer()?;
     let mut event_pump = sdl_context.event_pump()?;
 
     let window = video_subsystem
@@ -168,8 +170,12 @@ fn main() -> Result<(), String> {
         .resizable()
         .build()
         .map_err(|e| e.to_string())?;
+    
 
-    let canvas = window.into_canvas().present_vsync().build().map_err(|e| e.to_string())?;
+    let canvas =
+        if VSYNC { window.into_canvas().present_vsync().build().map_err(|e| e.to_string())? }
+        else { window.into_canvas().build().map_err(|e| e.to_string())? };
+        
     let canvas_size = canvas.output_size()?;
     let texture_creator = canvas.texture_creator();
     let font = ttf_context.load_font("UbuntuMono.ttf", 24)?;
@@ -191,7 +197,8 @@ fn main() -> Result<(), String> {
     };
 
     video_subsystem.text_input().start();
-
+    
+    let mut now = timer_subsystem.performance_counter();
     while state.running {
         for event in event_pump.poll_iter() {
             //eprintln!("{event:?}");
@@ -231,6 +238,13 @@ fn main() -> Result<(), String> {
         state.render_cursor()?;
 
         state.canvas.present();
+
+        let future = timer_subsystem.performance_counter();
+
+        let fps = timer_subsystem.performance_frequency() as f64 / (future - now) as f64;
+        now = future;
+
+        state.canvas.window_mut().set_title(&format!("{} FPS", fps.round()));
     }
 
     Ok(())
