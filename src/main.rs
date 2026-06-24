@@ -2,7 +2,7 @@
 
 use std::error::Error;
 
-use sdl2::{event::Event, rect::Rect, pixels::Color, render::TextureQuery, keyboard::Scancode};
+use sdl2::{event::Event, keyboard::Scancode, pixels::Color, rect::Rect, render::{self, TextureQuery}};
 
 mod atlas;
 
@@ -17,11 +17,12 @@ struct Pos {
 }
 
 struct State<'ttf_module, 'rwops> {
+    atlas: atlas::Atlas,
     canvas: sdl2::render::WindowCanvas,
     canvas_size: (u32, u32),
     texture_creator: sdl2::render::TextureCreator<sdl2::video::WindowContext>,
     font: sdl2::ttf::Font<'ttf_module, 'rwops>,
-    buffer: Vec<String>,
+    buffer: Vec<Vec<char>>,
     position: Pos,
     cursor: Pos,
     virtual_cursor_column: i64,
@@ -35,29 +36,12 @@ impl State<'_, '_> {
         let mut base_y: i32 = 0;
         let mut i = self.position.line as usize;
         while let Some(line) = self.buffer.get(i) {
-            if line.is_empty() { 
-                base_y += self.line_spacing as i32;
-                i += 1;
-                continue;
-            }
+            let mut pos = (1-(self.position.col as i32 * self.column_spacing as i32), 1+base_y);
+            for ch in line {
+                pos.0 += self.atlas.render_char(&mut self.canvas, *ch, pos) as i32;
+            }            
 
-            let surface = self.font
-                .render(line)
-                .blended(FG_COLOR)
-                .map_err(|e| e.to_string())?;
-
-            let texture = self.texture_creator
-                .create_texture_from_surface(&surface)
-                .map_err(|e| e.to_string())?;
-
-            let TextureQuery { width, height, .. } = texture.query();
-
-            //let offset_x = ((         - self.position.col) * self.line_spacing) as i32;
-            //let offset_y = ((i as f64 - self.position.line) * self.line_spacing) as i32;
-
-            self.canvas.copy(&texture, None, Some(Rect::new(1-(self.position.col as i32 * self.column_spacing as i32), 1+base_y, width, height)))?;
-
-            base_y += height as i32;
+            base_y += self.line_spacing as i32;
             i += 1;
         }
 
@@ -78,8 +62,7 @@ impl State<'_, '_> {
         let mut line = line as usize;
         let mut col = col as usize;
         line = line.min(self.buffer.len()-1);
-        let line_content: Vec<char> = self.buffer[line].chars().collect();
-        col = col.min(line_content.len());
+        col = col.min(self.buffer[line].len());
 
         //if self.position > cursor_line {
         //    self.position = cursor_line;
@@ -97,25 +80,22 @@ impl State<'_, '_> {
 
 
     fn insert(&mut self, s: &str) {
-        let mut line: Vec<char> = self.buffer[self.cursor.line as usize].chars().collect();
+        let mut line = &mut self.buffer[self.cursor.line as usize];
 
         for c in s.chars() {
             line.insert(self.cursor.col as usize, c);
         }
-        self.buffer[self.cursor.line as usize] = line.iter().collect();
-
+        
         self.move_cursor(self.cursor.line, self.cursor.col+1);
         self.virtual_cursor_column = self.cursor.col;
     }
 
     fn new_line(&mut self) {
-        let mut line: Vec<char> = self.buffer[self.cursor.line as usize].chars().collect();
-        let line_content: String = line.drain(self.cursor.col as usize..).collect();
-        self.buffer[self.cursor.line as usize] = line.iter().collect();
+        let line_content: String = self.buffer[self.cursor.line as usize].drain(self.cursor.col as usize..).collect();
 
         let indent = self.current_indent();
-        let mut prefix: String = vec![' '; indent].iter().collect();
-        prefix.push_str(&line_content);
+        let mut prefix = vec![' '; indent];
+        prefix.extend(line_content.chars());
         self.buffer.insert(self.cursor.line as usize + 1, prefix);
 
         self.move_cursor(self.cursor.line+1, indent as i64);
@@ -129,20 +109,16 @@ impl State<'_, '_> {
 
             let line_content = self.buffer.remove(self.cursor.line as usize);
             let previous_line_i = (self.cursor.line as usize).saturating_sub(1);
-            let mut previous_line: Vec<char> = self.buffer[previous_line_i].chars().collect();
 
+            let mut previous_line = &mut self.buffer[previous_line_i];
             let new_col = previous_line.len();
-
-            previous_line.extend(line_content.chars());
-            self.buffer[previous_line_i] = previous_line.iter().collect();
+            previous_line.extend(line_content);
 
             self.move_cursor(previous_line_i as i64, new_col as i64);
             self.virtual_cursor_column = self.cursor.col;
         } else {
             let previous_col = (self.cursor.col as usize).saturating_sub(1);
-            let mut line: Vec<char> = self.buffer[self.cursor.line as usize].chars().collect();
-            line.remove(previous_col);
-            self.buffer[self.cursor.line as usize] = line.iter().collect();
+            self.buffer[self.cursor.line as usize].remove(previous_col);
             self.move_cursor(self.cursor.line, previous_col as i64);
             self.virtual_cursor_column = self.cursor.col;
         }
@@ -156,14 +132,14 @@ impl State<'_, '_> {
     }
 
     fn current_indent(&self) -> usize {
-        let line: Vec<_> = self.buffer[self.cursor.line as usize].chars().collect();
+        let line= &self.buffer[self.cursor.line as usize];
 
         (0..line.len()).find(|i| !line[*i].is_whitespace()).unwrap_or(line.len())
     }
 }
 
 #[allow(unused)]
-fn app() -> Result<(), String> {
+fn app() -> Result<(), Box<dyn Error>> {
     let sdl_context = sdl2::init()?;
     let ttf_context = sdl2::ttf::init().map_err(|e| e.to_string())?;
     let video_subsystem = sdl_context.video()?;
@@ -187,13 +163,15 @@ fn app() -> Result<(), String> {
     let font = ttf_context.load_font("UbuntuMono.ttf", 24)?;
     let line_spacing = font.recommended_line_spacing() as u32;
     let column_spacing = font.size_of_char('A').unwrap().0;
+    let mut atlas = atlas::Atlas::new(&mut canvas, &font)?;
 
     let mut state = State {
+        atlas,
         canvas,
         canvas_size,
         texture_creator,
         font,
-        buffer: vec![String::new()],
+        buffer: vec![Vec::new()],
         position: Pos::default(),
         cursor: Pos::default(),
         virtual_cursor_column: 0,
@@ -257,6 +235,7 @@ fn app() -> Result<(), String> {
     Ok(())
 }
 
+#[allow(unused)]
 fn atlas_test() -> Result<(), Box<dyn Error>> {
     let sdl_context = sdl2::init()?;
     let ttf_context = sdl2::ttf::init().map_err(|e| e.to_string())?;
@@ -270,15 +249,17 @@ fn atlas_test() -> Result<(), Box<dyn Error>> {
         .resizable()
         .build()
         .map_err(|e| e.to_string())?;
-    
-
+        
     let mut canvas =
         if VSYNC { window.into_canvas().present_vsync().build().map_err(|e| e.to_string())? }
         else { window.into_canvas().build().map_err(|e| e.to_string())? };
+    canvas.set_blend_mode(sdl2::render::BlendMode::Blend);
+
         
     let font = ttf_context.load_font("UbuntuMono.ttf", 24)?;
 
-    let atlas = atlas::Atlas::new(&mut canvas, &font)?;
+    let mut atlas = atlas::Atlas::new(&mut canvas, &font)?;
+    let mut render_atlas = false;
     
     let mut now = timer_subsystem.performance_counter();
     'run: loop {
@@ -286,20 +267,26 @@ fn atlas_test() -> Result<(), Box<dyn Error>> {
             //eprintln!("{event:?}");
             match event {
                 Event::Quit {..} => break 'run,
+                Event::KeyUp { scancode: Some(Scancode::Space), .. } => {
+                    render_atlas = !render_atlas;
+                },
                 _ => (),
             }
         }
 
-        canvas.set_draw_color(BG_COLOR);
+        canvas.set_draw_color(Color::RGB(0, 0, 0));
         canvas.clear();
 
-        let q = atlas.texture.query();
 
-        let mut pos = 0;
-        for c in "hellohellohellohello".chars() {
-            let glyph = atlas.small_index[c as usize];
-            canvas.copy(&atlas.texture, Some(glyph.rect), Some(Rect::new(pos, 0, glyph.rect.width(), glyph.rect.height())));
-            pos += glyph.rect.width() as i32;
+        if render_atlas {
+            let q = atlas.texture.query();
+
+            let mut pos = 0;
+            for ch in "hello\0hellohellohello".chars() {
+                pos += atlas.render_char(&mut canvas, ch, (pos, 0)) as i32;
+            }
+        } else {
+            canvas.copy(&atlas.texture, None, Rect::new(0, 0, 2048, 2048));
         }
         
         canvas.present();
@@ -316,5 +303,5 @@ fn atlas_test() -> Result<(), Box<dyn Error>> {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    atlas_test()
+    app()
 }
