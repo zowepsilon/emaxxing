@@ -1,9 +1,14 @@
+#![allow(unused)]
+
+use std::error::Error;
+
 use sdl2::{event::Event, rect::Rect, pixels::Color, render::TextureQuery, keyboard::Scancode};
+
+mod atlas;
 
 const BG_COLOR: Color = Color::RGB(0, 0, 0);
 const FG_COLOR: Color = Color::RGB(255, 255, 255);
-const SENSITIVITY: f64 = 8.0;
-const VSYNC: bool = true;
+const VSYNC: bool = false;
 
 #[derive(Debug, Clone, Copy, Default)]
 struct Pos {
@@ -157,7 +162,8 @@ impl State<'_, '_> {
     }
 }
 
-fn main() -> Result<(), String> {
+#[allow(unused)]
+fn app() -> Result<(), String> {
     let sdl_context = sdl2::init()?;
     let ttf_context = sdl2::ttf::init().map_err(|e| e.to_string())?;
     let video_subsystem = sdl_context.video()?;
@@ -172,7 +178,7 @@ fn main() -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     
 
-    let canvas =
+    let mut canvas =
         if VSYNC { window.into_canvas().present_vsync().build().map_err(|e| e.to_string())? }
         else { window.into_canvas().build().map_err(|e| e.to_string())? };
         
@@ -195,6 +201,7 @@ fn main() -> Result<(), String> {
         line_spacing,
         column_spacing,
     };
+
 
     video_subsystem.text_input().start();
     
@@ -248,4 +255,66 @@ fn main() -> Result<(), String> {
     }
 
     Ok(())
+}
+
+fn atlas_test() -> Result<(), Box<dyn Error>> {
+    let sdl_context = sdl2::init()?;
+    let ttf_context = sdl2::ttf::init().map_err(|e| e.to_string())?;
+    let video_subsystem = sdl_context.video()?;
+    let timer_subsystem = sdl_context.timer()?;
+    let mut event_pump = sdl_context.event_pump()?;
+
+    let window = video_subsystem
+        .window("emaxxing", 800, 600)
+        .opengl()
+        .resizable()
+        .build()
+        .map_err(|e| e.to_string())?;
+    
+
+    let mut canvas =
+        if VSYNC { window.into_canvas().present_vsync().build().map_err(|e| e.to_string())? }
+        else { window.into_canvas().build().map_err(|e| e.to_string())? };
+        
+    let font = ttf_context.load_font("UbuntuMono.ttf", 24)?;
+
+    let atlas = atlas::Atlas::new(&mut canvas, &font)?;
+    
+    let mut now = timer_subsystem.performance_counter();
+    'run: loop {
+        for event in event_pump.poll_iter() {
+            //eprintln!("{event:?}");
+            match event {
+                Event::Quit {..} => break 'run,
+                _ => (),
+            }
+        }
+
+        canvas.set_draw_color(BG_COLOR);
+        canvas.clear();
+
+        let q = atlas.texture.query();
+
+        let mut pos = 0;
+        for c in "hellohellohellohello".chars() {
+            let glyph = atlas.small_index[c as usize];
+            canvas.copy(&atlas.texture, Some(glyph.rect), Some(Rect::new(pos, 0, glyph.rect.width(), glyph.rect.height())));
+            pos += glyph.rect.width() as i32;
+        }
+        
+        canvas.present();
+
+        let future = timer_subsystem.performance_counter();
+
+        let fps = timer_subsystem.performance_frequency() as f64 / (future - now) as f64;
+        now = future;
+
+        canvas.window_mut().set_title(&format!("{} FPS", fps.round())).map_err(|x| x.to_string())?;
+    }
+
+    Ok(())
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+    atlas_test()
 }
