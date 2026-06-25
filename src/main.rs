@@ -38,7 +38,7 @@ impl State<'_, '_> {
             if line_index as i64 == self.cursor.line {
                 let mut pos = (1-(self.position.col as i32 * self.column_spacing as i32), 1+base_y);
 
-                if line.len() == 0 {
+                if self.cursor.col == 0 {
                     cursor_pos = pos;
                 }
                 for (col, ch) in line.iter().enumerate() {
@@ -171,7 +171,7 @@ fn app() -> Result<(), Box<dyn Error>> {
         else { window.into_canvas().build().map_err(|e| e.to_string())? };
         
     let canvas_size = canvas.output_size()?;
-    let font = ttf_context.load_font("Hack.ttf", 24)?;
+    let font = ttf_context.load_font("LiberationSans-Regular.ttf", 24)?;
     let line_spacing = font.recommended_line_spacing() as u32;
     let column_spacing = font.size_of_char('A').unwrap().0;
     let mut atlas = atlas::Atlas::new(&mut canvas, font, TEXT_COLOR, BG_COLOR)?;
