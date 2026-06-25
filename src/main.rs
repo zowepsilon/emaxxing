@@ -1,13 +1,13 @@
-#![allow(unused)]
-
 use std::error::Error;
 
-use sdl2::{event::Event, keyboard::Scancode, pixels::Color, rect::Rect, render::{self, TextureQuery}};
+use sdl2::{event::Event, keyboard::Scancode, pixels::Color, rect::Rect};
 
 mod atlas;
 
-const BG_COLOR: Color = Color::RGB(0, 0, 0);
-const FG_COLOR: Color = Color::RGB(255, 255, 255);
+const TEXT_COLOR: Color = Color::RGB(240, 240, 240);
+const CURSOR_COLOR: Color = Color::RGB(255, 255, 255);
+const BG_COLOR: Color = Color::RGB(41, 44, 48);
+
 const VSYNC: bool = false;
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -17,11 +17,8 @@ struct Pos {
 }
 
 struct State<'ttf_module, 'rwops> {
-    atlas: atlas::Atlas,
+    atlas: atlas::Atlas<'ttf_module, 'rwops>,
     canvas: sdl2::render::WindowCanvas,
-    canvas_size: (u32, u32),
-    texture_creator: sdl2::render::TextureCreator<sdl2::video::WindowContext>,
-    font: sdl2::ttf::Font<'ttf_module, 'rwops>,
     buffer: Vec<Vec<char>>,
     position: Pos,
     cursor: Pos,
@@ -34,29 +31,44 @@ struct State<'ttf_module, 'rwops> {
 impl State<'_, '_> {
     fn render_lines(&mut self) -> Result<(), String> {
         let mut base_y: i32 = 0;
-        let mut i = self.position.line as usize;
-        while let Some(line) = self.buffer.get(i) {
-            let mut pos = (1-(self.position.col as i32 * self.column_spacing as i32), 1+base_y);
-            for ch in line {
-                pos.0 += self.atlas.render_char(&mut self.canvas, *ch, pos) as i32;
-            }            
+        let mut line_index = self.position.line as usize;
+        let mut cursor_pos = (0, 0);
 
-            base_y += self.line_spacing as i32;
-            i += 1;
+        while let Some(line) = self.buffer.get(line_index) {
+            if line_index as i64 == self.cursor.line {
+                let mut pos = (1-(self.position.col as i32 * self.column_spacing as i32), 1+base_y);
+
+                if line.len() == 0 {
+                    cursor_pos = pos;
+                }
+                for (col, ch) in line.iter().enumerate() {
+                    pos.0 += self.atlas.render_char(&mut self.canvas, *ch, pos) as i32;
+
+                    if col as i64 + 1 == self.cursor.col {
+                        cursor_pos = pos;
+                    }
+                }            
+
+                base_y += self.line_spacing as i32;
+                line_index += 1;
+            } else {
+                let mut pos = (1-(self.position.col as i32 * self.column_spacing as i32), 1+base_y);
+                for ch in line {
+                    pos.0 += self.atlas.render_char(&mut self.canvas, *ch, pos) as i32;
+                }            
+
+                base_y += self.line_spacing as i32;
+                line_index += 1;
+            }
         }
 
-        Ok(())
-    }
+        self.canvas.set_draw_color(CURSOR_COLOR);
+        self.canvas.fill_rect(Some( Rect::new(cursor_pos.0, cursor_pos.1, 2, self.line_spacing as u32)))?;
 
-    fn render_cursor(&mut self) -> Result<(), String> {
-        let x = (self.cursor.col - self.position.col) as i32 * (self.column_spacing as i32);
-        let y = (self.cursor.line - self.position.line) as i32 * (self.line_spacing as i32);
-
-        self.canvas.set_draw_color(FG_COLOR);
-        self.canvas.fill_rect(Some(Rect::new(1+x, 1+y, 0, self.line_spacing as u32)))?;
 
         Ok(())
     }
+
 
     fn move_cursor(&mut self, line: i64, col: i64) {
         let mut line = line as usize;
@@ -80,7 +92,7 @@ impl State<'_, '_> {
 
 
     fn insert(&mut self, s: &str) {
-        let mut line = &mut self.buffer[self.cursor.line as usize];
+        let line = &mut self.buffer[self.cursor.line as usize];
 
         for c in s.chars() {
             line.insert(self.cursor.col as usize, c);
@@ -110,7 +122,7 @@ impl State<'_, '_> {
             let line_content = self.buffer.remove(self.cursor.line as usize);
             let previous_line_i = (self.cursor.line as usize).saturating_sub(1);
 
-            let mut previous_line = &mut self.buffer[previous_line_i];
+            let previous_line = &mut self.buffer[previous_line_i];
             let new_col = previous_line.len();
             previous_line.extend(line_content);
 
@@ -159,18 +171,14 @@ fn app() -> Result<(), Box<dyn Error>> {
         else { window.into_canvas().build().map_err(|e| e.to_string())? };
         
     let canvas_size = canvas.output_size()?;
-    let texture_creator = canvas.texture_creator();
-    let font = ttf_context.load_font("UbuntuMono.ttf", 24)?;
+    let font = ttf_context.load_font("Hack.ttf", 24)?;
     let line_spacing = font.recommended_line_spacing() as u32;
     let column_spacing = font.size_of_char('A').unwrap().0;
-    let mut atlas = atlas::Atlas::new(&mut canvas, &font)?;
+    let mut atlas = atlas::Atlas::new(&mut canvas, font, TEXT_COLOR, BG_COLOR)?;
 
     let mut state = State {
         atlas,
         canvas,
-        canvas_size,
-        texture_creator,
-        font,
         buffer: vec![Vec::new()],
         position: Pos::default(),
         cursor: Pos::default(),
@@ -179,7 +187,7 @@ fn app() -> Result<(), Box<dyn Error>> {
         line_spacing,
         column_spacing,
     };
-
+    let mut render_atlas = false;
 
     video_subsystem.text_input().start();
     
@@ -210,18 +218,26 @@ fn app() -> Result<(), Box<dyn Error>> {
                     state.move_cursor(state.cursor.line, state.cursor.col + 1);
                     state.virtual_cursor_column = state.cursor.col;
                 },
+                Event::KeyDown {scancode: Some(Scancode::F3), ..} => {
+                    render_atlas = !render_atlas;
+                },
                 Event::MouseWheel {x, y, ..} => {
                     state.move_pos_relative(x as i64, y as i64);
-                }
+                },
                 _ => (),
             }
         }
 
         state.canvas.set_draw_color(BG_COLOR);
         state.canvas.clear();
-        state.render_lines()?;
-        state.render_cursor()?;
 
+        state.render_lines()?;
+
+        if render_atlas {
+            let q = state.atlas.texture.query();
+            state.canvas.copy(&state.atlas.texture, None, Rect::new(0, 0, q.width, q.height));
+        }
+        
         state.canvas.present();
 
         let future = timer_subsystem.performance_counter();
@@ -258,7 +274,7 @@ fn atlas_test() -> Result<(), Box<dyn Error>> {
         
     let font = ttf_context.load_font("UbuntuMono.ttf", 24)?;
 
-    let mut atlas = atlas::Atlas::new(&mut canvas, &font)?;
+    let mut atlas = atlas::Atlas::new(&mut canvas, font, TEXT_COLOR, BG_COLOR)?;
     let mut render_atlas = false;
     
     let mut now = timer_subsystem.performance_counter();
