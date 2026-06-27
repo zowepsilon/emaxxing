@@ -1,6 +1,6 @@
 use std::error::Error;
 
-use sdl2::{event::Event, keyboard::Scancode, rect::Rect};
+use sdl2::{event::Event, keyboard::Scancode, mouse::MouseButton, rect::Rect};
 
 mod atlas;
 mod buffer;
@@ -30,18 +30,11 @@ pub fn app() -> Result<(), Box<dyn Error>> {
         else { window.into_canvas().build().map_err(|e| e.to_string())? };
         
     let font = ttf_context.load_font(FONT, FONT_SIZE)?;
-    let line_spacing = font.recommended_line_spacing() as u32;
-    let column_spacing = font.size_of_char('A').unwrap().0;
+
     let mut atlas = atlas::Atlas::new(&mut canvas, font)?;
 
-    let mut buffer = buffer::Buffer {
-        buffer: vec![Vec::new()],
-        position: buffer::Pos::default(),
-        cursor: buffer::Pos::default(),
-        virtual_cursor_column: 0,
-        line_spacing,
-        column_spacing,
-    };
+    
+    let mut buffer = buffer::Buffer::empty(&atlas.font);
 
     let mut render_atlas = false;
 
@@ -54,51 +47,20 @@ pub fn app() -> Result<(), Box<dyn Error>> {
             //eprintln!("{event:?}");
             match event {
                 Event::Quit {..} => running = false,
-                Event::TextInput {text, ..} => buffer.insert(&text),
-                Event::KeyDown {scancode: Some(Scancode::Backspace), ..} => {
-                    buffer.remove();
-                },
-                Event::KeyDown {scancode: Some(Scancode::Return), ..} => {
-                    buffer.new_line();
-                },
-                Event::KeyDown {scancode: Some(Scancode::Up), ..} => {
-                    buffer.move_cursor(buffer.cursor.line.saturating_sub(1), buffer.virtual_cursor_column);
-                },
-                Event::KeyDown {scancode: Some(Scancode::Down), ..} => {
-                    buffer.move_cursor(buffer.cursor.line + 1, buffer.virtual_cursor_column);
-                },
-                Event::KeyDown {scancode: Some(Scancode::Left), ..} => {
-                    buffer.move_cursor(buffer.cursor.line, buffer.cursor.col.saturating_sub(1));
-                    buffer.virtual_cursor_column = buffer.cursor.col;
-                },
-                Event::KeyDown {scancode: Some(Scancode::Right), ..} => {
-                    buffer.move_cursor(buffer.cursor.line, buffer.cursor.col + 1);
-                    buffer.virtual_cursor_column = buffer.cursor.col;
-                },
                 Event::KeyDown {scancode: Some(Scancode::F3), ..} => {
                     render_atlas = !render_atlas;
                 },
-                Event::MouseWheel {x, y, ..} => {
-                    buffer.move_pos_relative(x as i64, y as i64);
-                },
                 _ => (),
             }
+
+            buffer.process_event(event);            
         }
 
-        {
-            let screen_rect = canvas.window().size();
-
-            let rect1 = Rect::new(0, 0, screen_rect.0/2, screen_rect.1);
-            let rect2 = Rect::new(screen_rect.0 as i32/2, 0, screen_rect.0/2, screen_rect.1);
-
-            canvas.set_viewport(rect1);
-            buffer.render_lines(&mut canvas, &mut atlas)?;
-
-            canvas.set_viewport(rect2);
-            buffer.render_lines(&mut canvas, &mut atlas)?;
-
-            canvas.set_viewport(None);
-        }
+        //let screen_rect = canvas.window().size();
+        //let rect1 = Rect::new(0, 0, screen_rect.0/2, screen_rect.1);
+        //canvas.set_viewport(rect1);
+        buffer.render_lines(&mut canvas, &mut atlas)?;
+        //canvas.set_viewport(None);
 
         if render_atlas {
             atlas.debug_render_atlas(&mut canvas)?;

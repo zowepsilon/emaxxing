@@ -3,7 +3,7 @@ use std::{collections::HashMap, error::Error, mem};
 use sdl2::{pixels::{Color, PixelFormatEnum}, rect::Rect, render::{Canvas, Texture}, ttf::Font, video::Window};
 
 pub struct Atlas<'ttf_module, 'rwops> {
-    font: Font<'ttf_module, 'rwops>,
+    pub font: Font<'ttf_module, 'rwops>,
     texture: Texture,
     small_index: [Glyph; u8::MAX as usize + 1],
     big_index: HashMap<char, Glyph>,

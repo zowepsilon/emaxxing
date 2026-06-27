@@ -1,4 +1,4 @@
-use sdl2::{pixels::Color, rect::Rect, render::Canvas, video::Window};
+use sdl2::{event::Event, keyboard::Scancode, pixels::Color, rect::Rect, render::Canvas, ttf::Font, video::Window};
 
 use crate::atlas::Atlas;
 
@@ -7,17 +7,17 @@ const CURSOR_COLOR: Color = Color::RGB(255, 255, 255);
 const BG_COLOR: Color = Color::RGB(41, 44, 48);
 
 pub struct Buffer {
-    pub buffer: Vec<Vec<char>>,
-    pub position: Pos,
-    pub cursor: Pos,
-    pub virtual_cursor_column: i64,
+    buffer: Vec<Vec<char>>,
+    position: Pos,
+    cursor: Pos,
+    virtual_cursor_column: i64,
 
-    pub line_spacing: u32,
-    pub column_spacing: u32,
+    line_spacing: u32,
+    column_spacing: u32,
 }
 
 impl Buffer {
-    pub fn move_cursor(&mut self, line: i64, col: i64) {
+    fn move_cursor(&mut self, line: i64, col: i64) {
         let mut line = line as usize;
         let mut col = col as usize;
         line = line.min(self.buffer.len()-1);
@@ -29,7 +29,7 @@ impl Buffer {
         self.cursor = Pos { line, col };
     }
 
-    pub fn insert(&mut self, s: &str) {
+    fn insert(&mut self, s: &str) {
         let line = &mut self.buffer[self.cursor.line as usize];
 
         for c in s.chars() {
@@ -40,7 +40,7 @@ impl Buffer {
         self.virtual_cursor_column = self.cursor.col;
     }
 
-    pub fn new_line(&mut self) {
+    fn new_line(&mut self) {
         let line_content: String = self.buffer[self.cursor.line as usize].drain(self.cursor.col as usize..).collect();
 
         let indent = self.current_indent();
@@ -52,7 +52,7 @@ impl Buffer {
         self.virtual_cursor_column = self.cursor.col;
     }
 
-    pub fn remove(&mut self) {
+    fn remove(&mut self) {
         if self.cursor.col == 0 {
             if self.buffer.len() == 1 { return; }
             if self.cursor.line == 0 { return; }
@@ -74,7 +74,7 @@ impl Buffer {
         }
     }
 
-    pub fn move_pos_relative(&mut self, dx: i64, dy: i64) {
+    fn move_pos_relative(&mut self, dx: i64, dy: i64) {
         self.position = Pos {
             line: (self.position.line - dy).clamp(0, self.buffer.len() as i64 - 1),
             col: (self.position.col - dx).max(0),
@@ -133,8 +133,53 @@ impl Buffer {
 
         Ok(())
     }
+
+    pub fn process_event(&mut self, event: Event) {
+        match event {
+            Event::TextInput {text, ..} => self.insert(&text),
+            Event::KeyDown {scancode: Some(Scancode::Backspace), ..} => {
+                self.remove();
+            },
+            Event::KeyDown {scancode: Some(Scancode::Return), ..} => {
+                self.new_line();
+            },
+            Event::KeyDown {scancode: Some(Scancode::Up), ..} => {
+                self.move_cursor(self.cursor.line.saturating_sub(1), self.virtual_cursor_column);
+            },
+            Event::KeyDown {scancode: Some(Scancode::Down), ..} => {
+                self.move_cursor(self.cursor.line + 1, self.virtual_cursor_column);
+            },
+            Event::KeyDown {scancode: Some(Scancode::Left), ..} => {
+                self.move_cursor(self.cursor.line, self.cursor.col.saturating_sub(1));
+                self.virtual_cursor_column = self.cursor.col;
+            },
+            Event::KeyDown {scancode: Some(Scancode::Right), ..} => {
+                self.move_cursor(self.cursor.line, self.cursor.col + 1);
+                self.virtual_cursor_column = self.cursor.col;
+            },
+            Event::MouseWheel {x, y, ..} => {
+                self.move_pos_relative(x as i64, y as i64);
+            },
+            _ => (),
+        }
+    }
 }
 
+impl Buffer {
+    pub fn empty(font: &Font) -> Buffer {
+        let line_spacing = font.recommended_line_spacing() as u32;
+        let column_spacing = font.size_of_char('A').unwrap().0;
+
+        Buffer {
+            buffer: vec![Vec::new()],
+            position: Pos::default(),
+            cursor: Pos::default(),
+            virtual_cursor_column: 0,
+            line_spacing,
+            column_spacing,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Pos {
