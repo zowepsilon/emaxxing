@@ -3,28 +3,27 @@ use std::{collections::HashMap, error::Error, mem};
 use sdl2::{pixels::{Color, PixelFormatEnum}, rect::Rect, render::{Canvas, Texture}, ttf::Font, video::Window};
 
 pub struct Atlas<'ttf_module, 'rwops> {
-    pub font: Font<'ttf_module, 'rwops>,
-    fg: Color,
-    bg: Color,
-    pub texture: Texture,
-    pub small_index: [Glyph; u8::MAX as usize + 1],
-    pub big_index: HashMap<char, Glyph>,
+    font: Font<'ttf_module, 'rwops>,
+    texture: Texture,
+    small_index: [Glyph; u8::MAX as usize + 1],
+    big_index: HashMap<char, Glyph>,
     available: (i32, i32),
     line_height: u32,
 }
 
 impl<'ttf_module, 'rwops> Atlas<'ttf_module, 'rwops> {
-    pub fn new(canvas: &mut Canvas<Window>, font: Font<'ttf_module, 'rwops>, fg: Color, bg: Color) -> Result<Self, Box<dyn Error>> {
+    pub fn new(canvas: &mut Canvas<Window>, font: Font<'ttf_module, 'rwops>) -> Result<Self, Box<dyn Error>> {
         let tc = canvas.texture_creator();
 
-        let mut texture = tc.create_texture_target(PixelFormatEnum::RGBA32, 512, 168)?;
-        texture.set_blend_mode(sdl2::render::BlendMode::None);
+        let mut texture = tc.create_texture_target(PixelFormatEnum::RGBA32, 512, 256)?;
 
+        texture.set_blend_mode(sdl2::render::BlendMode::Blend);
+        
         canvas.with_texture_canvas(&mut texture, |canvas| {
-            canvas.set_draw_color(bg);
+            canvas.set_draw_color(Color::RGBA(255, 255, 255, 0));
             canvas.clear();
         })?;
-        
+
         let mut available: (i32, i32) = (0, 0);
         let mut line_height = 0;
         let mut small_index = Vec::new();
@@ -33,14 +32,12 @@ impl<'ttf_module, 'rwops> Atlas<'ttf_module, 'rwops> {
         let mut i: u8 = 1;
         while i != 0 {
             let ch = i as char;
-            small_index.push(Atlas::allocate_glyph(&font, canvas, &mut texture, &mut available, &mut line_height, fg, bg, ch)?);
+            small_index.push(Atlas::allocate_glyph(&font, canvas, &mut texture, &mut available, &mut line_height, ch)?);
             i = i.wrapping_add(1);
         }
 
         Ok(Atlas {
             font,
-            fg,
-            bg,
             texture,
             small_index: small_index.try_into().unwrap(),
             big_index: HashMap::new(),
@@ -55,8 +52,6 @@ impl<'ttf_module, 'rwops> Atlas<'ttf_module, 'rwops> {
         texture: &mut Texture,
         available: &mut (i32, i32),
         line_height: &mut u32,
-        fg: Color,
-        bg: Color,
         ch: char
     ) -> Result<Glyph, Box<dyn Error>> {
 
@@ -80,7 +75,11 @@ impl<'ttf_module, 'rwops> Atlas<'ttf_module, 'rwops> {
                 let mut old_texture = tc.create_texture_target(PixelFormatEnum::RGBA32, q.width, 2*q.height)?;
                 mem::swap(&mut old_texture, texture);
 
+                texture.set_blend_mode(sdl2::render::BlendMode::Blend);
+        
                 canvas.with_texture_canvas(texture, |canvas| {
+                    canvas.set_draw_color(Color::RGBA(255, 255, 255, 0));
+                    canvas.clear();
                     let _ = canvas.copy(&old_texture, None, Some(atlas_bb));
                 })?;
             }
@@ -88,7 +87,7 @@ impl<'ttf_module, 'rwops> Atlas<'ttf_module, 'rwops> {
         
         let ch_surface = font
             .render_char(ch)
-            .shaded(fg, bg)?;
+            .blended(Color::RGB(255, 255, 255))?;
 
         let ch_texture = tc
             .create_texture_from_surface(&ch_surface)?;
@@ -114,8 +113,6 @@ impl<'ttf_module, 'rwops> Atlas<'ttf_module, 'rwops> {
             &mut self.texture,
             &mut self.available,
             &mut self.line_height,
-            self.fg,
-            self.bg,
             ch
         ).expect("please don't fail");
 
@@ -134,7 +131,15 @@ impl<'ttf_module, 'rwops> Atlas<'ttf_module, 'rwops> {
         glyph.rect.width()
     }
 
+    pub fn set_color(&mut self, color: Color) {
+        self.texture.set_color_mod(color.r, color.g, color.b);
+        self.texture.set_alpha_mod(color.a);
+    }
 
+    pub fn debug_render_atlas(&self, canvas: &mut Canvas<Window>) -> Result<(), String> {
+        let q = self.texture.query();
+        canvas.copy(&self.texture, None, Rect::new(0, 0, q.width, q.height))
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
