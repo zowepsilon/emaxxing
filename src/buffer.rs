@@ -5,12 +5,14 @@ use crate::atlas::Atlas;
 const TEXT_COLOR: Color = Color::RGB(240, 240, 240);
 const CURSOR_COLOR: Color = Color::RGB(255, 255, 255);
 const BG_COLOR: Color = Color::RGB(41, 44, 48);
+const SELECTED_COLOR: Color = Color::RGB(81, 84, 88);
 
 pub struct Buffer {
     buffer: Vec<Vec<char>>,
     position: Pos,
     cursor: Pos,
     virtual_cursor_column: i64,
+    selection_end: Pos,
 
     line_spacing: u32,
     column_spacing: u32,
@@ -88,44 +90,147 @@ impl Buffer {
     }
 }
 
+fn render_line(
+        canvas: &mut Canvas<Window>,
+        canvas_size: (u32, u32),
+        atlas: &mut Atlas,
+        pos: (i32, i32),
+        cursor: Pos,
+        cursor_pos: &mut (i32, i32),
+        line_index: usize,
+        line: &[char],
+        sel_start: Pos,
+        sel_end: Pos,
+        line_spacing: u32, // TODO: compute line spacing instead
+    ) -> Result<bool, String>
+{
+    fn render_selection(
+        canvas: &mut Canvas<Window>,
+        canvas_size: (u32, u32),
+        atlas: &mut Atlas,
+        mut pos: (i32, i32),
+        line_index: usize,
+        line: &[char],
+        sel_start: Pos,
+        sel_end: Pos,
+        line_spacing: u32, // TODO: compute line spacing instead
+    ) -> Result<(), String> {
+        let mut sel_start_pos = pos;
+        let mut draw_sel_box = false;
+        let mut sel_end_pos = None;
+
+        if sel_start == (line_index, 0) {
+            draw_sel_box = true;
+        }
+
+        if sel_end == (line_index, 0) {
+            draw_sel_box = true;
+            sel_end_pos = Some(pos);
+        }
+
+        for (col, ch) in line.iter().enumerate() {
+            if pos.0 > canvas_size.0 as i32 {
+                break;
+            }
+            let out_rect = atlas.rect_of_char(canvas, *ch, pos);
+            pos.0 += out_rect.width() as i32;
+
+            if sel_start == (line_index, col+1) {
+                draw_sel_box = true;
+                sel_start_pos = pos;
+
+            }
+
+            if sel_end == (line_index, col+1) {
+                draw_sel_box = true;
+                sel_end_pos = Some(pos);
+            }
+
+        }
+
+        if draw_sel_box || (sel_start.line <= (line_index as i64) && (line_index as i64) <= sel_end.line) {
+            let sel_end_pos = sel_end_pos.unwrap_or(pos);
+            let w = sel_end_pos.0 - sel_start_pos.0;
+            let h = line_spacing;
+            canvas.set_draw_color(SELECTED_COLOR);
+            canvas.fill_rect(Rect::new(sel_start_pos.0, sel_start_pos.1, w as u32, h as u32))?;
+        }
+        
+        Ok(())
+    }
+
+    fn render_text(
+        canvas: &mut Canvas<Window>,
+        canvas_size: (u32, u32),
+        atlas: &mut Atlas,
+        mut pos: (i32, i32),
+        cursor: Pos,
+        cursor_pos: &mut (i32, i32),
+        line_index: usize,
+        line: &[char],
+    ) -> Result<(), String> {
+        if cursor == (line_index, 0) {
+            *cursor_pos = pos;
+        }
+
+        for (col, ch) in line.iter().enumerate() {
+            if pos.0 > canvas_size.0 as i32 {
+                break;
+            }
+            let out_rect = atlas.render_char(canvas, *ch, pos);
+            pos.0 += out_rect.width() as i32;
+
+            if cursor == (line_index, col+1) {
+                *cursor_pos = pos;
+            }
+        }
+
+        Ok(())
+    }
+
+    if pos.1 > canvas_size.1 as i32 {
+        return Ok(true);
+    }
+
+    render_selection(canvas, canvas_size, atlas, pos, line_index, line, sel_start, sel_end, line_spacing)?;
+    render_text(canvas, canvas_size, atlas, pos, cursor, cursor_pos, line_index, line)?;
+
+    Ok(false)
+}
+
 impl Buffer {
     pub fn render_lines(&mut self, canvas: &mut Canvas<Window>, atlas: &mut Atlas) -> Result<(), String> {
         let mut base_y: i32 = 0;
         let mut line_index = self.position.line as usize;
         let mut cursor_pos = (-10, 0);
+        let canvas_size = canvas.output_size()?;
+
+        let (sel_start, sel_end) = (self.cursor.min(self.selection_end), self.cursor.max(self.selection_end));
 
         canvas.set_draw_color(BG_COLOR);
         canvas.fill_rect(None)?;
 
-
         atlas.set_color(TEXT_COLOR);
 
         while let Some(line) = self.buffer.get(line_index) {
-            if line_index as i64 == self.cursor.line {
-                let mut pos = (-(self.position.col as i32 * self.column_spacing as i32), base_y);
+            let pos = (-(self.position.col as i32 * self.column_spacing as i32), base_y);
 
-                if self.cursor.col == 0 {
-                    cursor_pos = pos;
-                }
-                for (col, ch) in line.iter().enumerate() {
-                    pos.0 += atlas.render_char(canvas, *ch, pos) as i32;
+            render_line(
+                canvas,
+                canvas_size,
+                atlas,
+                pos,
+                self.cursor,
+                &mut cursor_pos,
+                line_index,
+                &line,
+                sel_start,
+                sel_end,
+                self.line_spacing,
+            )?;
 
-                    if col as i64 + 1 == self.cursor.col {
-                        cursor_pos = pos;
-                    }
-                }            
-
-                base_y += self.line_spacing as i32;
-                line_index += 1;
-            } else {
-                let mut pos = (-(self.position.col as i32 * self.column_spacing as i32), base_y);
-                for ch in line {
-                    pos.0 += atlas.render_char(canvas, *ch, pos) as i32;
-                }            
-
-                base_y += self.line_spacing as i32;
-                line_index += 1;
-            }
+            base_y += self.line_spacing as i32;
+            line_index += 1;
         }
 
         canvas.set_draw_color(CURSOR_COLOR);
@@ -175,14 +280,21 @@ impl Buffer {
             position: Pos::default(),
             cursor: Pos::default(),
             virtual_cursor_column: 0,
+            selection_end: Pos { line: 3, col: 5 },
             line_spacing,
             column_spacing,
         }
     }
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Pos {
     pub line: i64,
     pub col: i64,
+}
+
+impl PartialEq<(usize, usize)> for Pos {
+    fn eq(&self, other: &(usize, usize)) -> bool {
+        (self.line == other.0 as i64) && (self.col == other.1 as i64)
+    }
 }

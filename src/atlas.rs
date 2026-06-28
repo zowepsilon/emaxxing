@@ -121,14 +121,23 @@ impl<'ttf_module, 'rwops> Atlas<'ttf_module, 'rwops> {
         gl
     }
 
-    pub fn render_char(&mut self, canvas: &mut Canvas<Window>, ch: char, pos: (i32, i32)) -> u32 {
+    pub fn rect_of_char(&mut self, canvas: &mut Canvas<Window>, ch: char, pos: (i32, i32)) -> Rect {
         let glyph =
             if TryInto::<u8>::try_into(ch).is_ok() { self.small_index[ch as usize] }
             else { self.get_or_allocate_glyph(canvas, ch) };
 
-        let _ = canvas.copy(&self.texture, Some(glyph.rect), Some(Rect::new(pos.0, pos.1, glyph.rect.width(), glyph.rect.height())));
+        Rect::new(pos.0, pos.1, glyph.rect.width(), glyph.rect.height())
+    }
+
+    pub fn render_char(&mut self, canvas: &mut Canvas<Window>, ch: char, pos: (i32, i32)) -> Rect {
+        let glyph =
+            if TryInto::<u8>::try_into(ch).is_ok() { self.small_index[ch as usize] }
+            else { self.get_or_allocate_glyph(canvas, ch) };
+
+        let out_rect = Rect::new(pos.0, pos.1, glyph.rect.width(), glyph.rect.height());
+        let _ = canvas.copy(&self.texture, Some(glyph.rect), Some(out_rect));
         
-        glyph.rect.width()
+        out_rect
     }
 
     pub fn set_color(&mut self, color: Color) {

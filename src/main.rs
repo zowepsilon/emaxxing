@@ -1,6 +1,6 @@
 use std::error::Error;
 
-use sdl2::{event::Event, keyboard::Scancode, mouse::MouseButton, rect::Rect};
+use sdl2::{event::Event, keyboard::Scancode};
 
 mod atlas;
 mod buffer;
