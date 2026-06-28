@@ -5,7 +5,7 @@ use sdl2::{event::Event, keyboard::Scancode};
 mod atlas;
 mod buffer;
 
-const FONT: &'static str = "Hack.ttf";
+const FONT: &'static str = "fonts/JuliaMono-Regular.ttf";
 const FONT_SIZE: u16 = 20;
 
 const VSYNC: bool = false;
