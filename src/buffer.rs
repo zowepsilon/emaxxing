@@ -136,8 +136,7 @@ fn render_line(
             if pos.0 > canvas_size.0 as i32 {
                 break;
             }
-            let out_rect = atlas.rect_of_char(canvas, *ch, pos);
-            pos.0 += out_rect.width() as i32;
+            pos.0 += atlas.get_or_allocate_glyph(canvas, *ch).advance;
 
             if sel_start == (line_index, col+1) {
                 draw_sel_box = true;
@@ -181,8 +180,8 @@ fn render_line(
             if pos.0 > canvas_size.0 as i32 {
                 break;
             }
-            let out_rect = atlas.render_char(canvas, *ch, pos);
-            pos.0 += out_rect.width() as i32;
+            let (_, glyph) = atlas.render_char(canvas, *ch, pos);
+            pos.0 += glyph.advance;
 
             if cursor == (line_index, col+1) {
                 *cursor_pos = pos;

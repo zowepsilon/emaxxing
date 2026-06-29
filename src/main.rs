@@ -5,8 +5,8 @@ use sdl2::{event::Event, keyboard::Scancode};
 mod atlas;
 mod buffer;
 
-const FONT: &'static str = "fonts/JuliaMono-Regular.ttf";
-const FONT_SIZE: u16 = 40;
+const FONT: &'static str = "fonts/LiberationSans-Regular.ttf";
+const FONT_SIZE: u16 = 20;
 
 const VSYNC: bool = false;
 
@@ -30,11 +30,6 @@ pub fn app() -> Result<(), Box<dyn Error>> {
         else { window.into_canvas().build().map_err(|e| e.to_string())? };
         
     let font = ttf_context.load_font(FONT, FONT_SIZE)?;
-
-
-    for c in "AEÉo".chars() {
-        println!("{:?}: {:?}; {:?}", c, font.find_glyph_metrics(c).unwrap(), font.size_of_char(c).unwrap());
-    }
 
     let mut atlas = atlas::Atlas::new(&mut canvas, font)?;
     
@@ -69,7 +64,7 @@ pub fn app() -> Result<(), Box<dyn Error>> {
         if render_atlas {
             atlas.debug_render_atlas(&mut canvas)?;
         }
-        
+
         canvas.present();
 
         let future = timer_subsystem.performance_counter();

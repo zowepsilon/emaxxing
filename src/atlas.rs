@@ -27,7 +27,7 @@ impl<'ttf_module, 'rwops> Atlas<'ttf_module, 'rwops> {
         let mut available: (i32, i32) = (0, 0);
         let mut line_height = 0;
         let mut small_index = Vec::new();
-        small_index.push(Glyph { rect: Rect::new(0, 0, 0, 0) });
+        small_index.push(Glyph::default());
 
         let mut i: u8 = 1;
         while i != 0 {
@@ -59,10 +59,19 @@ impl<'ttf_module, 'rwops> Atlas<'ttf_module, 'rwops> {
         let q = texture.query();
         let atlas_bb = Rect::new(0, 0, q.width, q.height);
         let size = font.size_of_char(ch)?;
+        let metrics =
+            match font.find_glyph_metrics(ch) {
+                None => {
+                    eprintln!("Warning: tried rendering atlas for unknown char `{ch}`");
+                    return Ok(Glyph::default())
+                },
+                Some(m) => m,
+            };
+
         let mut bb = Rect::new(available.0, available.1, size.0, size.1);
 
         if size.0 == 0 {
-            return Ok(Glyph { rect: bb });
+            return Ok(Glyph::default());
         }
 
         if !atlas_bb.contains_rect(bb) {
@@ -99,10 +108,10 @@ impl<'ttf_module, 'rwops> Atlas<'ttf_module, 'rwops> {
         available.0 += size.0 as i32;
         *line_height = (*line_height).max(size.1);
 
-        Ok(Glyph { rect: bb })
+        Ok(Glyph { rect: bb, advance: metrics.advance })
     }
 
-    fn get_or_allocate_glyph(&mut self, canvas: &mut Canvas<Window>, ch: char) -> Glyph {
+    pub fn get_or_allocate_glyph(&mut self, canvas: &mut Canvas<Window>, ch: char) -> Glyph {
         if let Some(gl) = self.big_index.get(&ch) {
             return *gl;
         }
@@ -121,26 +130,15 @@ impl<'ttf_module, 'rwops> Atlas<'ttf_module, 'rwops> {
         gl
     }
 
-    pub fn rect_of_char(&mut self, canvas: &mut Canvas<Window>, ch: char, pos: (i32, i32)) -> Rect {
+    pub fn render_char(&mut self, canvas: &mut Canvas<Window>, ch: char, pos: (i32, i32)) -> (Rect, Glyph) {
         let glyph =
             if TryInto::<u8>::try_into(ch).is_ok() { self.small_index[ch as usize] }
             else { self.get_or_allocate_glyph(canvas, ch) };
 
-        Rect::new(pos.0, pos.1, glyph.rect.width(), glyph.rect.height())
-    }
-
-    pub fn render_char(&mut self, canvas: &mut Canvas<Window>, ch: char, pos: (i32, i32)) -> Rect {
-        let glyph =
-            if TryInto::<u8>::try_into(ch).is_ok() { self.small_index[ch as usize] }
-            else { self.get_or_allocate_glyph(canvas, ch) };
-
-        let out_rect = Rect::new(pos.0, pos.1, glyph.rect.width(), glyph.rect.height());
-        //canvas.set_draw_color(Color::RGB(0, 255, 0));
-        //let _ = canvas.fill_rect(out_rect);
-
+        let out_rect = Rect::new(pos.0, pos.1 - glyph.rect.height() as i32 + self.font.height(), glyph.rect.width(), glyph.rect.height());
         let _ = canvas.copy(&self.texture, Some(glyph.rect), Some(out_rect));
         
-        out_rect
+        (out_rect, glyph)   
     }
 
     pub fn set_color(&mut self, color: Color) {
@@ -157,4 +155,11 @@ impl<'ttf_module, 'rwops> Atlas<'ttf_module, 'rwops> {
 #[derive(Debug, Clone, Copy)]
 pub struct Glyph {
     pub rect: Rect,
+    pub advance: i32,
+}
+
+impl Default for Glyph {
+    fn default() -> Self {
+        Self { rect: Rect::new(0, 0, 0, 0), advance: Default::default() }
+    }
 }
