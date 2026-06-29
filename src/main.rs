@@ -6,7 +6,7 @@ mod atlas;
 mod buffer;
 
 const FONT: &'static str = "fonts/JuliaMono-Regular.ttf";
-const FONT_SIZE: u16 = 20;
+const FONT_SIZE: u16 = 40;
 
 const VSYNC: bool = false;
 
@@ -31,8 +31,12 @@ pub fn app() -> Result<(), Box<dyn Error>> {
         
     let font = ttf_context.load_font(FONT, FONT_SIZE)?;
 
-    let mut atlas = atlas::Atlas::new(&mut canvas, font)?;
 
+    for c in "AEÉo".chars() {
+        println!("{:?}: {:?}; {:?}", c, font.find_glyph_metrics(c).unwrap(), font.size_of_char(c).unwrap());
+    }
+
+    let mut atlas = atlas::Atlas::new(&mut canvas, font)?;
     
     let mut buffer = buffer::Buffer::empty(&atlas.font);
 

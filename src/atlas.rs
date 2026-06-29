@@ -135,6 +135,9 @@ impl<'ttf_module, 'rwops> Atlas<'ttf_module, 'rwops> {
             else { self.get_or_allocate_glyph(canvas, ch) };
 
         let out_rect = Rect::new(pos.0, pos.1, glyph.rect.width(), glyph.rect.height());
+        //canvas.set_draw_color(Color::RGB(0, 255, 0));
+        //let _ = canvas.fill_rect(out_rect);
+
         let _ = canvas.copy(&self.texture, Some(glyph.rect), Some(out_rect));
         
         out_rect

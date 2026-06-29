@@ -1,4 +1,4 @@
-use sdl2::{event::Event, keyboard::Scancode, pixels::Color, rect::Rect, render::Canvas, ttf::Font, video::Window};
+use sdl2::{event::Event, keyboard::{Mod, Scancode}, pixels::Color, rect::Rect, render::Canvas, ttf::Font, video::Window};
 
 use crate::atlas::Atlas;
 
@@ -19,9 +19,9 @@ pub struct Buffer {
 }
 
 impl Buffer {
-    fn move_cursor(&mut self, line: i64, col: i64) {
-        let mut line = line as usize;
-        let mut col = col as usize;
+    fn move_cursor(&mut self, line: i64, col: i64, select: bool) {
+        let mut line = 0.max(line) as usize;
+        let mut col = 0.max(col) as usize;
         line = line.min(self.buffer.len()-1);
         col = col.min(self.buffer[line].len());
         
@@ -29,6 +29,10 @@ impl Buffer {
         let col = col as i64;
         
         self.cursor = Pos { line, col };
+
+        if !select {
+            self.selection_end = self.cursor;
+        }
     }
 
     fn insert(&mut self, s: &str) {
@@ -38,7 +42,7 @@ impl Buffer {
             line.insert(self.cursor.col as usize, c);
         }
         
-        self.move_cursor(self.cursor.line, self.cursor.col+1);
+        self.move_cursor(self.cursor.line, self.cursor.col+1, false);
         self.virtual_cursor_column = self.cursor.col;
     }
 
@@ -50,7 +54,7 @@ impl Buffer {
         prefix.extend(line_content.chars());
         self.buffer.insert(self.cursor.line as usize + 1, prefix);
 
-        self.move_cursor(self.cursor.line+1, indent as i64);
+        self.move_cursor(self.cursor.line+1, indent as i64, false);
         self.virtual_cursor_column = self.cursor.col;
     }
 
@@ -66,12 +70,12 @@ impl Buffer {
             let new_col = previous_line.len();
             previous_line.extend(line_content);
 
-            self.move_cursor(previous_line_i as i64, new_col as i64);
+            self.move_cursor(previous_line_i as i64, new_col as i64, false);
             self.virtual_cursor_column = self.cursor.col;
         } else {
             let previous_col = (self.cursor.col as usize).saturating_sub(1);
             self.buffer[self.cursor.line as usize].remove(previous_col);
-            self.move_cursor(self.cursor.line, previous_col as i64);
+            self.move_cursor(self.cursor.line, previous_col as i64, false);
             self.virtual_cursor_column = self.cursor.col;
         }
     }
@@ -248,18 +252,25 @@ impl Buffer {
             Event::KeyDown {scancode: Some(Scancode::Return), ..} => {
                 self.new_line();
             },
-            Event::KeyDown {scancode: Some(Scancode::Up), ..} => {
-                self.move_cursor(self.cursor.line.saturating_sub(1), self.virtual_cursor_column);
+            Event::KeyDown {scancode: Some(Scancode::Up), keymod, ..} => {
+                let select = keymod.contains(Mod::LSHIFTMOD) || keymod.contains(Mod::RSHIFTMOD);
+
+                self.move_cursor(self.cursor.line-1, self.virtual_cursor_column, select);
             },
-            Event::KeyDown {scancode: Some(Scancode::Down), ..} => {
-                self.move_cursor(self.cursor.line + 1, self.virtual_cursor_column);
+            Event::KeyDown {scancode: Some(Scancode::Down), keymod, ..} => {
+                let select = keymod.contains(Mod::LSHIFTMOD) || keymod.contains(Mod::RSHIFTMOD);
+                self.move_cursor(self.cursor.line+1, self.virtual_cursor_column, select);
             },
-            Event::KeyDown {scancode: Some(Scancode::Left), ..} => {
-                self.move_cursor(self.cursor.line, self.cursor.col.saturating_sub(1));
+            Event::KeyDown {scancode: Some(Scancode::Left), keymod, ..} => {
+                let select = keymod.contains(Mod::LSHIFTMOD) || keymod.contains(Mod::RSHIFTMOD);
+
+                self.move_cursor(self.cursor.line, self.cursor.col-1, select);
                 self.virtual_cursor_column = self.cursor.col;
             },
-            Event::KeyDown {scancode: Some(Scancode::Right), ..} => {
-                self.move_cursor(self.cursor.line, self.cursor.col + 1);
+            Event::KeyDown {scancode: Some(Scancode::Right), keymod, ..} => {
+                let select = keymod.contains(Mod::LSHIFTMOD) || keymod.contains(Mod::RSHIFTMOD);
+            
+                self.move_cursor(self.cursor.line, self.cursor.col+1, select);
                 self.virtual_cursor_column = self.cursor.col;
             },
             Event::MouseWheel {x, y, ..} => {
@@ -280,10 +291,17 @@ impl Buffer {
             position: Pos::default(),
             cursor: Pos::default(),
             virtual_cursor_column: 0,
-            selection_end: Pos { line: 3, col: 5 },
+            selection_end: Pos::default(),
             line_spacing,
             column_spacing,
         }
+    }
+
+    pub fn from_string(font: &Font, content: &str) -> Buffer {
+        let mut buf = Buffer::empty(font);
+        buf.buffer = content.split('\n').map(|line| line.chars().collect()).collect();
+        
+        buf
     }
 }
 
