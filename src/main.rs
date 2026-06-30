@@ -1,6 +1,6 @@
 use std::error::Error;
 
-use sdl2::{Sdl, clipboard::ClipboardUtil, event::Event, keyboard::{KeyboardUtil, Scancode}, render::Canvas, video::Window};
+use sdl2::{clipboard::ClipboardUtil, event::Event, keyboard::{KeyboardUtil, Scancode}, render::Canvas, video::Window};
 
 use crate::atlas::Atlas;
 

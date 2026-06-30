@@ -1,3 +1,5 @@
+use std::iter;
+
 use sdl2::{event::Event, keyboard::{Mod, Scancode}, mouse::MouseButton, pixels::Color, rect::Rect};
 
 use crate::{RenderingContext, atlas::{self, Pos}};
@@ -36,14 +38,34 @@ impl Buffer {
     }
 
     fn insert(&mut self, s: &str) {
-        let line = &mut self.buffer[self.cursor.line as usize];
+        if self.cursor != self.selection_end {
+            self.delete_selection();
+        }
 
-        for c in s.chars() {
+        let line = &mut self.buffer[self.cursor.line as usize];
+        
+        let mut len = 0;
+        for (i, c) in s.chars().rev().enumerate() {
             line.insert(self.cursor.col as usize, c);
+            len = i;
         }
         
-        self.move_cursor(self.cursor.line, self.cursor.col+1, false);
+        self.move_cursor(self.cursor.line, self.cursor.col+1+len as i64, false);
         self.virtual_cursor_column = self.cursor.col;
+    }
+
+    fn insert_with_newlines(&mut self, s: &str) {
+        let mut lines = s.split('\n');
+        
+        let Some(first_line) = lines.next()
+            else { return; };
+        
+        self.insert(first_line);
+
+        for line in lines {
+            self.new_line();
+            self.insert(line);
+        }
     }
 
     fn new_line(&mut self) {
@@ -110,6 +132,28 @@ impl Buffer {
         }
 
         self.move_cursor(sel_start.line, sel_start.col, false);
+    }
+
+    fn get_selected_text(&mut self) -> String {
+        let (sel_start, sel_end) = (self.cursor.min(self.selection_end), self.cursor.max(self.selection_end));
+
+        if sel_start.line == sel_end.line {
+            self.buffer[sel_start.line as usize][(sel_start.col as usize)..(sel_end.col as usize)].iter().collect()
+        } else {
+            let mut text: String = self.buffer[sel_start.line as usize][(sel_start.col as usize)..].iter().collect();
+
+            text.push('\n');
+            text.extend(
+                self.buffer[(sel_start.line as usize)+1..(sel_end.line as usize)]
+                .iter()
+                .map(|v| v.iter().chain(iter::once(&'\n')))
+                .flatten()
+            );
+
+            text.extend(self.buffer[sel_end.line as usize][..(sel_end.col as usize)].iter());
+
+            text
+        }
     }
 }
 
@@ -193,6 +237,25 @@ impl Buffer {
             
                 self.move_cursor(self.cursor.line, self.cursor.col+1, select);
                 self.virtual_cursor_column = self.cursor.col;
+            },
+            Event::KeyDown {scancode: Some(Scancode::C), keymod, ..}
+                    if keymod.contains(Mod::LCTRLMOD)
+                    || keymod.contains(Mod::RCTRLMOD) => {
+                let _ = ctx.clipboard_util.set_clipboard_text(&self.get_selected_text());
+            },
+            Event::KeyDown {scancode: Some(Scancode::X), keymod, ..}
+                    if keymod.contains(Mod::LCTRLMOD)
+                    || keymod.contains(Mod::RCTRLMOD) => {
+                let _ = ctx.clipboard_util.set_clipboard_text(&self.get_selected_text());
+                self.delete_selection();
+            },
+            Event::KeyDown {scancode: Some(Scancode::V), keymod, ..}
+                    if keymod.contains(Mod::LCTRLMOD)
+                    || keymod.contains(Mod::RCTRLMOD) => {
+                match ctx.clipboard_util.clipboard_text() {
+                    Ok(text) => self.insert_with_newlines(&text),
+                    Err(_) => ()
+                }
             },
             Event::MouseWheel {x, y, ..} => {
                 self.move_pos_relative(x as i64, y as i64);
