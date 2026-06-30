@@ -1,19 +1,28 @@
 use std::error::Error;
 
-use sdl2::{event::Event, keyboard::Scancode};
+use sdl2::{Sdl, clipboard::ClipboardUtil, event::Event, keyboard::{KeyboardUtil, Scancode}, render::Canvas, video::Window};
+
+use crate::atlas::Atlas;
 
 mod atlas;
 mod buffer;
 
-const FONT: &'static str = "fonts/LiberationSans-Regular.ttf";
+const FONT: &'static str = "fonts/JuliaMono-Regular.ttf";
 const FONT_SIZE: u16 = 20;
 
 const VSYNC: bool = false;
 
+struct RenderingContext {
+    canvas: Canvas<Window>,
+    atlas: Atlas,
+    keyboard_util: KeyboardUtil,
+    clipboard_util: ClipboardUtil,
+}
 
 pub fn app() -> Result<(), Box<dyn Error>> {
     let sdl_context = sdl2::init()?;
     let ttf_context = sdl2::ttf::init().map_err(|e| e.to_string())?;
+    let ttf_context = Box::leak(Box::new(ttf_context));
     let video_subsystem = sdl_context.video()?;
     let timer_subsystem = sdl_context.timer()?;
     let mut event_pump = sdl_context.event_pump()?;
@@ -30,10 +39,30 @@ pub fn app() -> Result<(), Box<dyn Error>> {
         else { window.into_canvas().build().map_err(|e| e.to_string())? };
         
     let font = ttf_context.load_font(FONT, FONT_SIZE)?;
+    let atlas = atlas::Atlas::new(&mut canvas, font)?;
 
-    let mut atlas = atlas::Atlas::new(&mut canvas, font)?;
-    
-    let mut buffer = buffer::Buffer::empty(&atlas.font);
+    let mut ctx = RenderingContext {
+        canvas,
+        atlas,
+        keyboard_util: sdl_context.keyboard(),
+        clipboard_util: video_subsystem.clipboard(),
+    };
+
+    let mut buffer = buffer::Buffer::from_string(ctx.canvas.viewport(), &ctx, "\
+According to all known laws
+of aviation,
+there is no way a bee
+should be able to fly.
+Its wings are too small to get
+its fat little body off the ground.
+The bee, of course, flies anyway
+because bees don't care
+what humans think is impossible.
+Yellow, black. Yellow, black.
+Yellow, black. Yellow, black.
+Ooh, black and yellow!
+Let's shake it up a little.
+");
 
     let mut render_atlas = false;
 
@@ -52,27 +81,23 @@ pub fn app() -> Result<(), Box<dyn Error>> {
                 _ => (),
             }
 
-            buffer.process_event(event);            
+            buffer.process_event(event, &mut ctx);            
         }
 
-        //let screen_rect = canvas.window().size();
-        //let rect1 = Rect::new(0, 0, screen_rect.0/2, screen_rect.1);
-        //canvas.set_viewport(rect1);
-        buffer.render_lines(&mut canvas, &mut atlas)?;
-        //canvas.set_viewport(None);
+        buffer.render(&mut ctx)?;
 
         if render_atlas {
-            atlas.debug_render_atlas(&mut canvas)?;
+            ctx.atlas.debug_render_atlas(&mut ctx.canvas)?;
         }
 
-        canvas.present();
+        ctx.canvas.present();
 
         let future = timer_subsystem.performance_counter();
 
         let fps = timer_subsystem.performance_frequency() as f64 / (future - now) as f64;
         now = future;
 
-        canvas.window_mut().set_title(&format!("{} FPS", fps.round()))?;
+        ctx.canvas.window_mut().set_title(&format!("{} FPS", fps.round()))?;
     }
 
     Ok(())

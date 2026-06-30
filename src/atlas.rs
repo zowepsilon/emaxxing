@@ -2,8 +2,11 @@ use std::{collections::HashMap, error::Error, mem};
 
 use sdl2::{pixels::{Color, PixelFormatEnum}, rect::Rect, render::{Canvas, Texture}, ttf::Font, video::Window};
 
-pub struct Atlas<'ttf_module, 'rwops> {
-    pub font: Font<'ttf_module, 'rwops>,
+const SELECTED_COLOR: Color = Color::RGB(81, 84, 88);
+
+
+pub struct Atlas {
+    pub font: Font<'static, 'static>,
     texture: Texture,
     small_index: [Glyph; u8::MAX as usize + 1],
     big_index: HashMap<char, Glyph>,
@@ -11,8 +14,8 @@ pub struct Atlas<'ttf_module, 'rwops> {
     line_height: u32,
 }
 
-impl<'ttf_module, 'rwops> Atlas<'ttf_module, 'rwops> {
-    pub fn new(canvas: &mut Canvas<Window>, font: Font<'ttf_module, 'rwops>) -> Result<Self, Box<dyn Error>> {
+impl Atlas {
+    pub fn new(canvas: &mut Canvas<Window>, font: Font<'static, 'static>) -> Result<Self, Box<dyn Error>> {
         let tc = canvas.texture_creator();
 
         let mut texture = tc.create_texture_target(PixelFormatEnum::RGBA32, 512, 256)?;
@@ -47,7 +50,7 @@ impl<'ttf_module, 'rwops> Atlas<'ttf_module, 'rwops> {
     }
 
     fn allocate_glyph(
-        font: &Font<'ttf_module, 'rwops>,
+        font: &Font,
         canvas: &mut Canvas<Window>,
         texture: &mut Texture,
         available: &mut (i32, i32),
@@ -108,7 +111,9 @@ impl<'ttf_module, 'rwops> Atlas<'ttf_module, 'rwops> {
         available.0 += size.0 as i32;
         *line_height = (*line_height).max(size.1);
 
-        Ok(Glyph { rect: bb, advance: metrics.advance })
+        let offset_y = - (bb.height() as i32) + font.height();
+
+        Ok(Glyph { rect: bb, advance: metrics.advance, offset_y })
     }
 
     pub fn get_or_allocate_glyph(&mut self, canvas: &mut Canvas<Window>, ch: char) -> Glyph {
@@ -135,7 +140,7 @@ impl<'ttf_module, 'rwops> Atlas<'ttf_module, 'rwops> {
             if TryInto::<u8>::try_into(ch).is_ok() { self.small_index[ch as usize] }
             else { self.get_or_allocate_glyph(canvas, ch) };
 
-        let out_rect = Rect::new(pos.0, pos.1 - glyph.rect.height() as i32 + self.font.height(), glyph.rect.width(), glyph.rect.height());
+        let out_rect = Rect::new(pos.0, pos.1 + glyph.offset_y, glyph.rect.width(), glyph.rect.height());
         let _ = canvas.copy(&self.texture, Some(glyph.rect), Some(out_rect));
         
         (out_rect, glyph)   
@@ -156,10 +161,130 @@ impl<'ttf_module, 'rwops> Atlas<'ttf_module, 'rwops> {
 pub struct Glyph {
     pub rect: Rect,
     pub advance: i32,
+    pub offset_y: i32,
 }
 
 impl Default for Glyph {
     fn default() -> Self {
-        Self { rect: Rect::new(0, 0, 0, 0), advance: Default::default() }
+        Self { rect: Rect::new(0, 0, 0, 0), advance: 0, offset_y: 0 }
     }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Pos {
+    pub line: i64,
+    pub col: i64,
+}
+
+impl PartialEq<(usize, usize)> for Pos {
+    fn eq(&self, other: &(usize, usize)) -> bool {
+        (self.line == other.0 as i64) && (self.col == other.1 as i64)
+    }
+}
+
+pub fn render_line(
+        canvas: &mut Canvas<Window>,
+        canvas_size: (u32, u32),
+        atlas: &mut Atlas,
+        pos: (i32, i32),
+        cursor: Pos,
+        cursor_pos: &mut (i32, i32),
+        line_index: usize,
+        line: &[char],
+        sel_start: Pos,
+        sel_end: Pos,
+        line_spacing: u32, // TODO: compute line spacing instead
+    ) -> Result<bool, String>
+{
+    fn render_selection(
+        canvas: &mut Canvas<Window>,
+        canvas_size: (u32, u32),
+        atlas: &mut Atlas,
+        mut pos: (i32, i32),
+        line_index: usize,
+        line: &[char],
+        sel_start: Pos,
+        sel_end: Pos,
+        line_spacing: u32, // TODO: compute line spacing instead
+    ) -> Result<(), String> {
+        let mut sel_start_pos = pos;
+        let mut draw_sel_box = false;
+        let mut sel_end_pos = None;
+
+        if sel_start == (line_index, 0) {
+            draw_sel_box = true;
+        }
+
+        if sel_end == (line_index, 0) {
+            draw_sel_box = true;
+            sel_end_pos = Some(pos);
+        }
+
+        for (col, ch) in line.iter().enumerate() {
+            if pos.0 > canvas_size.0 as i32 {
+                break;
+            }
+            pos.0 += atlas.get_or_allocate_glyph(canvas, *ch).advance;
+
+            if sel_start == (line_index, col+1) {
+                draw_sel_box = true;
+                sel_start_pos = pos;
+
+            }
+
+            if sel_end == (line_index, col+1) {
+                draw_sel_box = true;
+                sel_end_pos = Some(pos);
+            }
+
+        }
+
+        if draw_sel_box || (sel_start.line <= (line_index as i64) && (line_index as i64) <= sel_end.line) {
+            let sel_end_pos = sel_end_pos.unwrap_or_else(|| (pos.0+atlas.get_or_allocate_glyph(canvas, ' ').advance, pos.1)); 
+            let w = sel_end_pos.0 - sel_start_pos.0;
+            let h = line_spacing;
+            canvas.set_draw_color(SELECTED_COLOR);
+            canvas.fill_rect(Rect::new(sel_start_pos.0, sel_start_pos.1, w as u32, h as u32))?;
+        }
+        
+        Ok(())
+    }
+
+    fn render_text(
+        canvas: &mut Canvas<Window>,
+        canvas_size: (u32, u32),
+        atlas: &mut Atlas,
+        mut pos: (i32, i32),
+        cursor: Pos,
+        cursor_pos: &mut (i32, i32),
+        line_index: usize,
+        line: &[char],
+    ) -> Result<(), String> {
+        if cursor == (line_index, 0) {
+            *cursor_pos = pos;
+        }
+
+        for (col, ch) in line.iter().enumerate() {
+            if pos.0 > canvas_size.0 as i32 {
+                break;
+            }
+            let (_, glyph) = atlas.render_char(canvas, *ch, pos);
+            pos.0 += glyph.advance;
+
+            if cursor == (line_index, col+1) {
+                *cursor_pos = pos;
+            }
+        }
+
+        Ok(())
+    }
+
+    if pos.1 > canvas_size.1 as i32 {
+        return Ok(true);
+    }
+
+    render_selection(canvas, canvas_size, atlas, pos, line_index, line, sel_start, sel_end, line_spacing)?;
+    render_text(canvas, canvas_size, atlas, pos, cursor, cursor_pos, line_index, line)?;
+
+    Ok(false)
 }
