@@ -194,6 +194,7 @@ pub fn render_line(
         sel_start: Pos,
         sel_end: Pos,
         line_spacing: u32, // TODO: compute line spacing instead
+        base_col: i64,
     ) -> Result<bool, String>
 {
     fn render_selection(
@@ -206,6 +207,7 @@ pub fn render_line(
         sel_start: Pos,
         sel_end: Pos,
         line_spacing: u32, // TODO: compute line spacing instead
+        base_col: i64,
     ) -> Result<(), String> {
         let mut sel_start_pos = pos;
         let mut draw_sel_box = false;
@@ -221,6 +223,7 @@ pub fn render_line(
         }
 
         for (col, ch) in line.iter().enumerate() {
+            let col = col + base_col as usize;
             if pos.0 > canvas_size.0 as i32 {
                 break;
             }
@@ -239,7 +242,13 @@ pub fn render_line(
 
         }
 
-        if draw_sel_box || (sel_start.line <= (line_index as i64) && (line_index as i64) <= sel_end.line) {
+        if draw_sel_box || (
+            sel_start != sel_end
+         && sel_start.line <= (line_index as i64)
+         && (line_index as i64) <= sel_end.line
+         && (sel_start.line != (line_index as i64) || base_col >= sel_start.col)
+         && (sel_end.line != (line_index as i64) || base_col < sel_end.col)
+        ) {
             let sel_end_pos = sel_end_pos.unwrap_or_else(|| (pos.0+atlas.get_or_allocate_glyph(canvas, ' ').advance, pos.1)); 
             let w = sel_end_pos.0 - sel_start_pos.0;
             let h = line_spacing;
@@ -259,12 +268,15 @@ pub fn render_line(
         cursor_pos: &mut (i32, i32),
         line_index: usize,
         line: &[char],
+        base_col: i64,
     ) -> Result<(), String> {
         if cursor == (line_index, 0) {
             *cursor_pos = pos;
         }
 
         for (col, ch) in line.iter().enumerate() {
+            let col = col + base_col as usize;
+
             if pos.0 > canvas_size.0 as i32 {
                 break;
             }
@@ -283,8 +295,8 @@ pub fn render_line(
         return Ok(true);
     }
 
-    render_selection(canvas, canvas_size, atlas, pos, line_index, line, sel_start, sel_end, line_spacing)?;
-    render_text(canvas, canvas_size, atlas, pos, cursor, cursor_pos, line_index, line)?;
+    render_selection(canvas, canvas_size, atlas, pos, line_index, line, sel_start, sel_end, line_spacing, base_col)?;
+    render_text(canvas, canvas_size, atlas, pos, cursor, cursor_pos, line_index, line, base_col)?;
 
     Ok(false)
 }

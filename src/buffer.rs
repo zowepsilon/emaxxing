@@ -17,7 +17,7 @@ pub struct Buffer {
 
     line_spacing: u32,
     column_spacing: u32,
-    rect: Rect,
+    pub rect: Rect,
 }
 
 impl Buffer {
@@ -175,7 +175,13 @@ impl Buffer {
         ctx.atlas.set_color(TEXT_COLOR);
 
         while let Some(line) = self.buffer.get(line_index) {
-            let pos = (-(self.position.col as i32 * self.column_spacing as i32), base_y);
+            if line.len() < self.position.col as usize {
+                base_y += self.line_spacing as i32;
+                line_index += 1;
+                continue;
+            }
+            let line = &line[(self.position.col as usize)..];
+            let pos = (0, base_y);
 
             atlas::render_line(
                 &mut ctx.canvas,
@@ -189,6 +195,7 @@ impl Buffer {
                 sel_start,
                 sel_end,
                 self.line_spacing,
+                self.position.col,
             )?;
 
             base_y += self.line_spacing as i32;
