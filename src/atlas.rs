@@ -4,7 +4,6 @@ use sdl2::{pixels::{Color, PixelFormatEnum}, rect::Rect, render::{Canvas, Textur
 
 const SELECTED_COLOR: Color = Color::RGB(81, 84, 88);
 
-
 pub struct Atlas {
     pub font: Font<'static, 'static>,
     texture: Texture,
@@ -187,8 +186,6 @@ pub fn render_line(
         canvas_size: (u32, u32),
         atlas: &mut Atlas,
         pos: (i32, i32),
-        cursor: Pos,
-        cursor_pos: &mut (i32, i32),
         line_index: usize,
         line: &[char],
         sel_start: Pos,
@@ -264,28 +261,14 @@ pub fn render_line(
         canvas_size: (u32, u32),
         atlas: &mut Atlas,
         mut pos: (i32, i32),
-        cursor: Pos,
-        cursor_pos: &mut (i32, i32),
-        line_index: usize,
         line: &[char],
-        base_col: i64,
     ) -> Result<(), String> {
-        if cursor == (line_index, 0) {
-            *cursor_pos = pos;
-        }
-
-        for (col, ch) in line.iter().enumerate() {
-            let col = col + base_col as usize;
-
+        for ch in line.iter() {
             if pos.0 > canvas_size.0 as i32 {
                 break;
             }
             let (_, glyph) = atlas.render_char(canvas, *ch, pos);
             pos.0 += glyph.advance;
-
-            if cursor == (line_index, col+1) {
-                *cursor_pos = pos;
-            }
         }
 
         Ok(())
@@ -296,7 +279,42 @@ pub fn render_line(
     }
 
     render_selection(canvas, canvas_size, atlas, pos, line_index, line, sel_start, sel_end, line_spacing, base_col)?;
-    render_text(canvas, canvas_size, atlas, pos, cursor, cursor_pos, line_index, line, base_col)?;
+    render_text(canvas, canvas_size, atlas, pos, line)?;
 
     Ok(false)
+}
+
+pub fn get_cursor_x(
+        canvas: &mut Canvas<Window>,
+        canvas_size: (u32, u32),
+        atlas: &mut Atlas,
+        cursor: Pos,
+        line: &[char],
+        base_col: i64,
+    ) -> Option<i32>
+{
+    if cursor.col < base_col {
+        return None;
+    }
+    
+    if cursor.col == base_col {
+        return Some(0);
+    }
+
+    let mut pos = 0;
+    for (col, ch) in line.iter().enumerate() {
+        let col = col + base_col as usize;
+
+        if pos > canvas_size.0 as i32 {
+            break;
+        }
+        let glyph = atlas.get_or_allocate_glyph(canvas, *ch);
+        pos += glyph.advance;
+
+        if cursor.col == (col as i64)+1 {
+            return Some(pos);
+        }
+    }
+
+    return None;
 }
